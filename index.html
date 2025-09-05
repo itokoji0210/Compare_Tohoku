@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Before / After 比較スライダー（3:2・年月ラベル・複数地点対応）</title>
+  <style>
+    :root {
+      --bg: #0b0b0b;
+      --fg: #eaeaea;
+      --card: #1c1c1c;
+      --accent: #ffffff;
+      --handle-size: 40px;
+      --divider-thickness: 2px;
+      --label-bg: rgba(0,0,0,.55);
+      --max-w: 1100px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 20px; background: var(--bg); color: var(--fg);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, "Hiragino Sans", "Noto Sans JP", Meiryo, sans-serif;
+    }
+    h1 { margin: 0 0 10px; font-size: clamp(20px, 2.6vw, 28px); }
+    .sub { margin: 0 0 16px; color: #bdbdbd; }
+
+    .toolbar {
+      display: grid; gap: 10px; grid-template-columns: 1fr auto auto; align-items: center;
+      max-width: var(--max-w); margin: 0 auto 12px;
+    }
+    .select, .btn {
+      background: var(--card); color: var(--fg); border: 1px solid #2a2a2a;
+      border-radius: 10px; padding: 10px 12px; font-size: 14px;
+    }
+    .btn { cursor: pointer; }
+    .btn[aria-pressed="true"] { outline: 2px solid rgba(255,255,255,.35); }
+
+    /* 写真の実寸比率に合わせて 3:2 固定 */
+    .compare {
+      position: relative; width: 100%; max-width: var(--max-w);
+      aspect-ratio: 3 / 2; border-radius: 16px; overflow: hidden;
+      background: #222; box-shadow: 0 8px 28px rgba(0,0,0,.35); user-select: none;
+      margin: 0 auto;
+    }
+    .layer { position: absolute; inset: 0; }
+    .layer img {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      object-fit: cover; display: block;
+    }
+
+    /* overlay は常に全サイズ。見える範囲は clip-path で制御（画像は動かさない） */
+    .overlay { position: absolute; inset: 0; clip-path: inset(0 50% 0 0); }
+
+    .label {
+      position: absolute; top: 12px; padding: 6px 10px; background: var(--label-bg); color: #fff;
+      border-radius: 999px; font-size: 14px; letter-spacing: .02em; user-select: none;
+      white-space: nowrap;
+    }
+    .label-left { left: 12px; }
+    .label-right { right: 12px; }
+
+    /* 横スライダー用ハンドル（縦線） */
+    .handle-h {
+      position: absolute; top: 0; bottom: 0; left: 50%; transform: translateX(-50%);
+      width: var(--divider-thickness); background: var(--accent); cursor: ew-resize; touch-action: none;
+    }
+    .handle-h::before {
+      content: ""; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+      width: var(--handle-size); height: var(--handle-size); border-radius: 50%; background: var(--accent);
+      box-shadow: 0 4px 16px rgba(0,0,0,.35);
+    }
+    .handle-h::after { content: "↔"; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #000; font-weight: 700; }
+
+    /* 縦スライダー用ハンドル（横線） */
+    .handle-v {
+      position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%);
+      height: var(--divider-thickness); background: var(--accent); cursor: ns-resize; touch-action: none;
+    }
+    .handle-v::before {
+      content: ""; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+      width: var(--handle-size); height: var(--handle-size); border-radius: 50%; background: var(--accent);
+      box-shadow: 0 4px 16px rgba(0,0,0,.35);
+    }
+    .handle-v::after { content: "↕"; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #000; font-weight: 700; }
+
+    .range-wrap { max-width: var(--max-w); margin: 12px auto 0; }
+    input[type="range"] { width: 100%; }
+
+    @media (max-width: 640px) {
+      body { padding: 14px; }
+      .toolbar { grid-template-columns: 1fr 1fr 1fr; }
+      .label { font-size: 12px; top: 8px; padding: 5px 9px; }
+    }
+  </style>
+</head>
+<body>
+  <header style="max-width: var(--max-w); margin: 0 auto 10px;">
+    <h1>Before / After 比較スライダー</h1>
+    <p class="sub">左右（横）と上下（縦）のスライダーに対応。11地点を切替できます（3:2表示）。</p>
+  </header>
+
+  <div class="toolbar">
+    <select id="sceneSelect" class="select" title="地点を選択"></select>
+    <button id="btnH" class="btn" aria-pressed="true">横スライダー</button>
+    <button id="btnV" class="btn" aria-pressed="false">縦スライダー</button>
+  </div>
+
+  <div class="compare" id="compare">
+    <div class="layer base" aria-hidden="true">
+      <img id="imgAfter" src="Fukushima_Nuclear_Power_Plant_2025_August.jpg" alt="After（現在）" loading="lazy" />
+      <span class="label label-right" id="labelAfter">—</span>
+    </div>
+    <div class="layer overlay" id="overlay">
+      <img id="imgBefore" src="Fukushima_Nuclear_Power_Plant_2012_February.jpg" alt="Before（過去）" loading="lazy" />
+      <span class="label label-left" id="labelBefore">—</span>
+    </div>
+    <div class="handle-h" id="handle" role="slider" aria-label="比較スライダー" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"></div>
+  </div>
+
+  <div class="range-wrap">
+    <input id="range" type="range" min="0" max="100" value="50" />
+  </div>
+
+  <script>
+    // ====== 11地点（ファイル名は「場所_年_月.jpg」） ======
+    const SCENES = [
+      { id: 'fukushima-npp', name: 'Fukushima Nuclear Power Plant', before: 'Fukushima_Nuclear_Power_Plant_2012_February.jpg', after: 'Fukushima_Nuclear_Power_Plant_2025_August.jpg' },
+      { id: 'futaba',        name: 'Futaba',                         before: 'Futaba_2011_March.jpg',                           after: 'Futaba_2025_August.jpg' },
+      { id: 'minami-soma',   name: 'Minami Soma',                    before: 'Minami_Soma_2011_March.jpg',                      after: 'Minami_Soma_2025_August.jpg' },
+      { id: 'odaka',         name: 'Odaka',                          before: 'Odaka_2011_March.jpg',                            after: 'Odaka_2011_August.jpg' },
+      { id: 'okuma',         name: 'Okuma',                          before: 'Okuma_2011_March.jpg',                            after: 'Okuma_2025_August.jpg' },
+      { id: 'sendai-airport',name: 'Sendai Airport',                 before: 'Sendai_Airport_2011_March.jpg',                   after: 'Sendai_Airport_2025_August.jpg' },
+      { id: 'shinchi',       name: 'Shinchi',                        before: 'Shinchi_2011_March.jpg',                          after: 'Shinchi_2025_August.jpg' },
+      { id: 'soma',          name: 'Soma',                           before: 'Soma_2011_March.jpg',                             after: 'Soma_2025_August.jpg' },
+      { id: 'watari',        name: 'Watari',                         before: 'Watari_2011_March.jpg',                           after: 'Watari_2025_August.jpg' },
+      { id: 'yamamoto',      name: 'Yamamoto',                       before: 'Yamamoto_2011_March.jpg',                         after: 'Yamamoto_2025_August.jpg' },
+      { id: 'yuriage',       name: 'Yuriage',                        before: 'Yuriage_2011_March.jpg',                          after: 'Yuriage_2025_August.jpg' },
+    ];
+
+    // ====== 要素参照 ======
+    const compare = document.getElementById('compare');
+    const overlay = document.getElementById('overlay');
+    const handle  = document.getElementById('handle');
+    const imgBefore = document.getElementById('imgBefore');
+    const imgAfter  = document.getElementById('imgAfter');
+    const sceneSelect = document.getElementById('sceneSelect');
+    const btnH = document.getElementById('btnH');
+    const btnV = document.getElementById('btnV');
+    const range = document.getElementById('range');
+    const labelBefore = document.getElementById('labelBefore');
+    const labelAfter  = document.getElementById('labelAfter');
+
+    // ====== 月名 → 数字（日本語表記用） ======
+    const monthMap = {
+      january: 1, february: 2, march: 3, april: 4, may: 5, june: 6,
+      july: 7, august: 8, september: 9, october: 10, november: 11, december: 12
+    };
+
+    // "場所_年_月(.拡張子)" → "YYYY年M月"
+    function labelFromFilename(filename) {
+      const base = filename.replace(/\.[^.]+$/, "");        // 拡張子を除去
+      const parts = base.split("_");                        // アンダースコアで分割
+      if (parts.length < 3) return filename;                // 想定外は原文そのまま
+      const monthName = String(parts.pop() || "").toLowerCase();
+      const year = parts.pop();
+      const m = monthMap[monthName];
+      if (!year || !m) return `${year || ""} ${parts.join("_")} ${monthName}`.trim();
+      return `${year}年${m}月`;
+    }
+
+    // ====== 状態 ======
+    let percent = 50;      // 0..100
+    let dragging = false;
+    let orientation = 'horizontal'; // 'horizontal' | 'vertical'
+
+    // 初期化: シーンのドロップダウン
+    function initScenes() {
+      sceneSelect.innerHTML = SCENES.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
+      sceneSelect.value = SCENES[0].id;
+    }
+
+    function loadScene(id) {
+      const s = SCENES.find(x => x.id === id) || SCENES[0];
+      if (!s) return;
+      imgBefore.src = s.before;
+      imgAfter.src  = s.after;
+      // 年月ラベルを自動表示（日本語「YYYY年M月」）
+      labelBefore.textContent = labelFromFilename(s.before);
+      labelAfter.textContent  = labelFromFilename(s.after);
+      setPosition(50);
+    }
+
+    function setOrientation(mode) {
+      orientation = mode;
+      if (mode === 'horizontal') {
+        handle.className = 'handle-h';
+        handle.setAttribute('aria-orientation', 'horizontal');
+      } else {
+        handle.className = 'handle-v';
+        handle.setAttribute('aria-orientation', 'vertical');
+      }
+      btnH.setAttribute('aria-pressed', mode === 'horizontal');
+      btnV.setAttribute('aria-pressed', mode === 'vertical');
+      setPosition(percent);
+    }
+
+    function setPosition(p) {
+      percent = Math.max(0, Math.min(100, p));
+      if (orientation === 'horizontal') {
+        // 右側を隠す（左=Before を % だけ見せる）
+        overlay.style.clipPath = `inset(0 ${100 - percent}% 0 0)`;
+        handle.style.left = percent + '%';
+        handle.style.top = '';
+      } else {
+        // 下側を隠す（上=Before を % だけ見せる）
+        overlay.style.clipPath = `inset(${100 - percent}% 0 0 0)`;
+        handle.style.top = (100 - percent) + '%';
+        handle.style.left = '';
+      }
+      handle.setAttribute('aria-valuenow', String(Math.round(percent)));
+      if (document.activeElement !== range) range.value = String(percent);
+    }
+
+    function pointerToPercentHorizontal(evt) {
+      const rect = compare.getBoundingClientRect();
+      const x = (evt.clientX !== undefined) ? evt.clientX : (evt.touches && evt.touches[0] ? evt.touches[0].clientX : 0);
+      const dx = x - rect.left; return (dx / rect.width) * 100;
+    }
+    function pointerToPercentVertical(evt) {
+      const rect = compare.getBoundingClientRect();
+      const y = (evt.clientY !== undefined) ? evt.clientY : (evt.touches && evt.touches[0] ? evt.touches[0].clientY : 0);
+      const dy = y - rect.top; return (1 - (dy / rect.height)) * 100; // 上を100%に
+    }
+
+    function startDrag(e){ dragging = true; compare.setPointerCapture?.(e.pointerId); moveDrag(e); }
+    function moveDrag(e){ if (!dragging) return; setPosition(orientation === 'horizontal' ? pointerToPercentHorizontal(e) : pointerToPercentVertical(e)); }
+    function endDrag(e){ dragging = false; try { compare.releasePointerCapture?.(e.pointerId); } catch(_){} }
+
+    // イベント
+    compare.addEventListener('pointerdown', startDrag);
+    compare.addEventListener('pointermove', moveDrag);
+    compare.addEventListener('pointerup', endDrag);
+
+    range.addEventListener('input', () => setPosition(parseFloat(range.value)));
+    btnH.addEventListener('click', () => setOrientation('horizontal'));
+    btnV.addEventListener('click', () => setOrientation('vertical'));
+    sceneSelect.addEventListener('change', () => loadScene(sceneSelect.value));
+
+    // 初期化
+    initScenes();
+    setOrientation('horizontal');
+    loadScene(sceneSelect.value);
+
+    // 便利操作
+    compare.addEventListener('dblclick', () => setPosition(50));
+    handle.setAttribute('tabindex','0');
+    handle.addEventListener('keydown', (e) => {
+      const step = e.shiftKey ? 10 : 2;
+      if (e.key === 'ArrowLeft')  { if (orientation==='horizontal') setPosition(percent - step); e.preventDefault(); }
+      if (e.key === 'ArrowRight') { if (orientation==='horizontal') setPosition(percent + step); e.preventDefault(); }
+      if (e.key === 'ArrowUp')    { if (orientation==='vertical')   setPosition(percent + step); e.preventDefault(); }
+      if (e.key === 'ArrowDown')  { if (orientation==='vertical')   setPosition(percent - step); e.preventDefault(); }
+      if (e.key === 'Home') { setPosition(0);   e.preventDefault(); }
+      if (e.key === 'End')  { setPosition(100); e.preventDefault(); }
+      if (e.key === ' ' || e.key === 'Enter') { setPosition(50); e.preventDefault(); }
+    });
+  </script>
+</body>
+</html>
